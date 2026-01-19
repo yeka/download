@@ -1,7 +1,7 @@
 # Download
 
 Download links inside `tracker.yaml` with resume capability when download stopped.
-It utilize HTTP Range header. Refure to download if server doesn't support it.
+It utilize HTTP `Range` header. It refuse to download if server doesn't support `Range` header.
 
 Prepare your `tracker.yaml`
 ```yaml
