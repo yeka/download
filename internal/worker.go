@@ -49,7 +49,7 @@ func StartWorker[T, U any](numberOfWorker int, works []T, workFn WorkFn[T, U], h
 	close(done)
 }
 
-func Worker[J, R any](numJobWorker int, jobHandler func(J) (R, error), numResultWorker int, resultHandler func(R)) (feed func(J), wait func()) {
+func Worker[J, R any](numJobWorker, numResultWorker int, jobHandler func(J) (R, error), resultHandler func(R)) (feed func(J), wait func()) {
 	jobs := make(chan J)
 	feed = func(job J) {
 		jobs <- job

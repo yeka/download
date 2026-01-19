@@ -13,7 +13,7 @@ import (
 )
 
 type Tracker struct {
-	Link string 
+	Link string
 
 	TargetFileName string
 	TotalSize      uint64
@@ -45,7 +45,6 @@ var defaultChunkSize uint64 = 5_000_000
 */
 
 func (t *Tracker) Download() error {
-
 	return nil
 }
 
@@ -105,39 +104,14 @@ func (t *Tracker) fetchInfo() (LinkInfo, error) {
 	return info, nil
 }
 
-func (t *Tracker) fetchPart(partNumber uint64) (*http.Response, error) {
+func (t *Tracker) fetchPart(startOffset, stopOffset uint64) (*http.Response, error) {
 	req, err := http.NewRequest(http.MethodGet, t.Link, nil)
 	if err != nil {
 		return nil, err
 	}
 
-	startOffset, stopOffset := t.getChunkRange(partNumber)
 	req.Header.Set("Range", fmt.Sprintf("bytes=%v-%v", startOffset, stopOffset))
-
 	return http.DefaultClient.Do(req)
-}
-
-func (t *Tracker) savePart(partNumber uint64, reader io.ReadCloser) error {
-	defer reader.Close()
-
-	startOffset, _ := t.getChunkRange(partNumber)
-	w := io.NewOffsetWriter(t.fileHandler, int64(startOffset))
-	n, err := io.Copy(w, reader)
-
-	if err == nil {
-		t.PartStatus.Set(int(partNumber))
-		t.ProcessedBytes += uint64(n)
-		t.ProcessedPart += 1
-	}
-
-	return err
-}
-
-func (t *Tracker) Close() error {
-	if t.fileHandler == nil {
-		return nil
-	}
-	return t.fileHandler.Close()
 }
 
 func (t *Tracker) openFile() error {
@@ -167,6 +141,29 @@ func (t *Tracker) openFile() error {
 	return err
 }
 
+func (t *Tracker) savePart(partNumber uint64, reader io.ReadCloser) error {
+	defer reader.Close()
+
+	startOffset, _ := t.getChunkRange(partNumber)
+	w := io.NewOffsetWriter(t.fileHandler, int64(startOffset))
+	n, err := io.Copy(w, reader)
+
+	if err == nil {
+		t.PartStatus.Set(int(partNumber))
+		t.ProcessedBytes += uint64(n)
+		t.ProcessedPart += 1
+	}
+
+	return err
+}
+
+func (t *Tracker) Close() error {
+	if t.fileHandler == nil {
+		return nil
+	}
+	return t.fileHandler.Close()
+}
+
 func (t Tracker) getChunkRange(partNumber uint64) (uint64, uint64) {
 	chunkSize := t.TotalSize / t.TotalPart
 	if chunkSize*t.TotalPart < t.TotalSize {
@@ -185,10 +182,4 @@ type LinkInfo struct {
 	Response     *http.Response
 	ContentSize  uint64
 	RangeSupport bool
-}
-
-type downloadStatus struct {
-	ContentSize uint64
-	TotalPart   uint64
-	Progress    []byte
 }

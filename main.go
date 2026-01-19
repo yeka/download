@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -29,7 +30,72 @@ type Manager struct {
 	lock        sync.Mutex
 }
 
+/*
+TODO Usage:
+download -t tracker.yaml -s 5m -c 3 link
+-t tracker file to use (default: tracker.yaml)
+-s chunk size (default: 5MB)
+-c number of concurrent download
+-d if link can't be split, download anyway
+// if link cannot be downloaded, error
+// if link don't support range, don't download
+// if tracker-file not found, create one
+*/
+
 func main() {
+	yamlFile := "tracker.yaml"
+	md := []*internal.SingleDownload{}
+	err := internal.LoadYaml(yamlFile, &md)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		slog.Error("load yaml: " + err.Error())
+		os.Exit(1)
+	}
+
+	opts := []internal.Option{
+		internal.WithConcurrentWorker(4),
+		internal.WithChunkSize(5_000_000),
+		internal.WithTrackUpdateFunction(func() {
+			err = internal.SaveYaml(yamlFile, md)
+			if err != nil {
+				slog.Error("save yaml: " + err.Error())
+			}
+		}),
+		internal.WithProgressInfoFunction(func(pi internal.ProgressInfo) {
+			s := "bps"
+			speed := pi.SpeedPerSecond
+			eta := time.Duration(0)
+			if speed > 0 {
+				eta = time.Duration(uint64(float64(pi.TotalBytes-pi.DoneBytes)/speed) * uint64(time.Second))
+			}
+			if speed >= 1000 {
+				s = "kbps"
+				speed /= 1000
+			}
+			if speed >= 1000 {
+				s = "mbps"
+				speed /= 1000
+			}
+
+			speedStr := fmt.Sprintf("%.2f", speed)
+			speedStr = strings.TrimRight(speedStr, "0")
+			speedStr = strings.TrimRight(speedStr, ".")
+
+			percentage := pi.DoneBytes * 100 / pi.TotalBytes
+			fmt.Printf("\r%d/%d (%d%%), %v%v ETA: %v  ", pi.DonePart, pi.TotalPart, percentage, speedStr, s, eta.String())
+		}, 0),
+	}
+
+	for _, sd := range md {
+		slog.Info("downloading", "link", sd.Link)
+		err = sd.Download(context.Background(), opts...)
+		if err != nil {
+			slog.Error(err.Error())
+			continue
+		}
+	}
+}
+
+func main1() {
 	m := Manager{TrackerFile: "tracker.yaml", Client: web.New(), Concurrent: 4}
 	err := m.LoadTrackers()
 	if err != nil {
